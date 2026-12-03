@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kitten and ladybug</title>
+<style>html,body{margin:0;background:#222}canvas{display:block;width:1024px;height:1024px}</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// A kitten in a flowerpot, going cross-eyed at the ladybug on its nose.
+// Every hair is drawn on its own, so the fur catches the light.
+const W = 1024, SS = 2;
+const canvas = document.getElementById('c');
+canvas.width = canvas.height = W * SS;
+const g = canvas.getContext('2d');
+g.scale(SS, SS);
+const probe = document.createElement('canvas').getContext('2d'); // point-in-path tests, untransformed
+
+let seed = 20261203;
+function R() {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const rand = (a, b) => a + (b - a) * R();
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const rgb = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+
+const ORANGE = [236, 160, 88], DEEP = [190, 104, 46], CREAM = [252, 222, 178], WHITE = [255, 250, 242];
+
+// One tapered hair, bending by `bend` of its length.
+function hair(ctx, x, y, ang, len, w, color, alpha, bend = 0) {
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+  const tx = x + ca * len - sa * len * bend, ty = y + sa * len + ca * len * bend;
+  const mx = x + ca * len * 0.55 - sa * len * bend * 0.25, my = y + sa * len * 0.55 + ca * len * bend * 0.25;
+  const nx = -sa * w / 2, ny = ca * w / 2;
+  ctx.fillStyle = rgb(color, alpha);
+  ctx.beginPath();
+  ctx.moveTo(x + nx, y + ny);
+  ctx.quadraticCurveTo(mx + nx * 0.8, my + ny * 0.8, tx, ty);
+  ctx.quadraticCurveTo(mx - nx * 0.8, my - ny * 0.8, x - nx, y - ny);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// Cover `path` in fur. Hairs nearer the flow's source lie on top, like shingles.
+function fur({ path, box: [x0, y0, x1, y1], n, dir, len, color, order, w = 1.5, alpha = 0.9, base }) {
+  if (base) { g.fillStyle = rgb(base); g.fill(path); }
+  const pts = [];
+  while (pts.length < n) {
+    const x = rand(x0, x1), y = rand(y0, y1);
+    if (probe.isPointInPath(path, x, y)) pts.push([x, y, order(x, y)]);
+  }
+  pts.sort((a, b) => b[2] - a[2]);
+  for (const [x, y] of pts) {
+    const l = typeof len === 'function' ? len(x, y) : len;
+    const c = color(x, y), j = rand(0.9, 1.1);
+    hair(g, x, y, dir(x, y) + rand(-0.22, 0.22), l * rand(0.7, 1.25), w * rand(0.7, 1.3),
+      [clamp(c[0] * j, 0, 255), clamp(c[1] * j, 0, 255), clamp(c[2] * j, 0, 255)], alpha, rand(-0.12, 0.12));
+  }
+}
+
+// ---------- background: a sunny garden, out of focus ----------
+function background() {
+  const bg = g.createLinearGradient(0, 0, W, W);
+  bg.addColorStop(0, '#fdf0b8');
+  bg.addColorStop(0.35, '#cfe08f');
+  bg.addColorStop(1, '#5f8f4e');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, W, W);
+  g.save();
+  g.filter = `blur(${28 * SS}px)`;
+  for (let i = 0; i < 26; i++) {
+    g.fillStyle = rgb(mix([80, 130, 60], [170, 200, 95], R()), 0.55);
+    g.beginPath(); g.ellipse(rand(0, W), rand(380, W), rand(60, 150), rand(40, 110), rand(0, 3), 0, 7); g.fill();
+  }
+  g.filter = `blur(${3 * SS}px)`;
+  for (let i = 0; i < 34; i++) {
+    const r = rand(14, 52);
+    g.fillStyle = rgb(mix([255, 250, 205], [215, 240, 150], R()), rand(0.12, 0.4));
+    g.beginPath(); g.arc(rand(0, W), rand(0, 720), r, 0, 7); g.fill();
+  }
+  // soft daisies beside the pot
+  g.filter = `blur(${5 * SS}px)`;
+  for (const [x, y, r] of [[90, 770, 46], [178, 880, 58], [60, 950, 50], [930, 740, 44], [860, 860, 56], [972, 930, 60], [800, 960, 40]]) {
+    g.fillStyle = 'rgba(255,255,250,.95)';
+    for (let k = 0; k < 11; k++) {
+      const a = k / 11 * Math.PI * 2;
+      g.beginPath(); g.ellipse(x + Math.cos(a) * r * 0.6, y + Math.sin(a) * r * 0.5, r * 0.45, r * 0.17, a, 0, 7); g.fill();
+    }
+    g.fillStyle = '#f5b830';
+    g.beginPath(); g.ellipse(x, y, r * 0.3, r * 0.26, 0, 0, 7); g.fill();
+  }
+  g.restore();
+}
+
+// ---------- body, pot and paws ----------
+function body() {
+  const p = new Path2D();
+  p.moveTo(350, 600);
+  p.bezierCurveTo(290, 700, 300, 800, 318, 860);
+  p.lineTo(706, 860);
+  p.bezierCurveTo(724, 800, 734, 700, 674, 600);
+  p.closePath();
+  fur({
+    path: p, box: [290, 600, 734, 860], n: 26000, w: 2, len: 26, base: [214, 150, 92],
+    order: (x, y) => y,
+    dir: (x) => Math.PI / 2 - (x - 512) / 420,
+    color: (x, y) => {
+      const bib = 1 - smooth(70, 135, Math.abs(x - 512) + Math.sin(y * 0.07) * 8);
+      const stripe = smooth(0.45, 0.8, Math.sin(y * 0.085 + Math.abs(x - 512) * 0.02)) * 0.6;
+      const c = mix(mix(ORANGE, DEEP, stripe), WHITE, bib);
+      const under = 1 - 0.42 * (1 - smooth(620, 760, y)); // the head's shadow
+      const side = 1 - 0.3 * smooth(110, 215, Math.abs(x - 500));
+      return c.map((v) => v * under * side);
+    },
+  });
+}
+
+function pot() {
+  const shade = (a, b, c) => {
+    const s = g.createLinearGradient(240, 0, 784, 0);
+    s.addColorStop(0, a); s.addColorStop(0.3, b); s.addColorStop(1, c);
+    return s;
+  };
+  g.fillStyle = shade('#b5633c', '#d98a5c', '#8a4427');
+  g.beginPath(); g.moveTo(282, 880); g.lineTo(742, 880); g.lineTo(716, 1030); g.lineTo(308, 1030); g.closePath(); g.fill();
+  const drop = g.createLinearGradient(0, 884, 0, 930);
+  drop.addColorStop(0, 'rgba(60,20,8,.5)'); drop.addColorStop(1, 'rgba(60,20,8,0)');
+  g.fillStyle = drop;
+  g.beginPath(); g.moveTo(282, 884); g.lineTo(742, 884); g.lineTo(734, 930); g.lineTo(290, 930); g.closePath(); g.fill();
+  g.fillStyle = shade('#c27048', '#eba176', '#97502f');
+  g.beginPath(); g.roundRect(254, 812, 516, 78, 16); g.fill();
+  g.fillStyle = 'rgba(255,225,195,.45)';
+  g.beginPath(); g.roundRect(266, 815, 492, 7, 4); g.fill();
+  const clay = new Path2D();
+  clay.roundRect(254, 812, 516, 78, 16);
+  clay.moveTo(282, 880); clay.lineTo(742, 880); clay.lineTo(716, 1030); clay.lineTo(308, 1030); clay.closePath();
+  g.save(); g.clip(clay);
+  for (let i = 0; i < 1500; i++) {
+    g.fillStyle = R() < 0.5 ? 'rgba(80,30,12,.10)' : 'rgba(255,220,190,.12)';
+    g.beginPath(); g.arc(rand(256, 768), rand(826, 1024), rand(0.5, 2), 0, 7); g.fill();
+  }
+  g.restore();
+}
+
+function paw(cx, cy) {
+  g.save();
+  g.filter = `blur(${7 * SS}px)`;
+  g.fillStyle = 'rgba(70,25,10,.5)';
+  g.beginPath(); g.ellipse(cx + 4, cy + 14, 62, 46, 0, 0, 7); g.fill();
+  g.restore();
+  const p = new Path2D();
+  p.ellipse(cx, cy, 62, 48, 0, 0, Math.PI * 2);
+  fur({
+    path: p, box: [cx - 62, cy - 48, cx + 62, cy + 48], n: 7000, w: 1.6, len: 11, base: [240, 226, 208],
+    order: (x, y) => y,
+    dir: (x) => Math.PI / 2 - (x - cx) / 140,
+    color: (x, y) => {
+      const sock = smooth(cy - 34, cy - 14, y + Math.sin(x * 0.2) * 4);
+      const s = 1.02 - 0.26 * smooth(0, 48, y - cy) - 0.1 * smooth(20, 62, x - cx);
+      return mix(ORANGE, WHITE, sock).map((v) => v * s);
+    },
+  });
+  g.strokeStyle = 'rgba(150,100,80,.6)';
+  g.lineWidth = 2.6; g.lineCap = 'round';
+  for (const dx of [-20, 20]) {
+    g.beginPath(); g.moveTo(cx + dx, cy + 44); g.quadraticCurveTo(cx + dx * 0.9, cy + 26, cx + dx * 0.8, cy + 14); g.stroke();
+  }
+}
+
+// ---------- head, drawn around (0, 0) ----------
+const EYE = { x: 106, y: 12, r: 68 };
+
+function ear(side) {
+  const s = side;
+  const p = new Path2D();
+  p.moveTo(s * 236, -60);
+  p.quadraticCurveTo(s * 262, -210, s * 214, -300);
+  p.quadraticCurveTo(s * 200, -318, s * 180, -302);
+  p.quadraticCurveTo(s * 100, -240, s * 58, -160);
+  p.closePath();
+  const box = s > 0 ? [50, -320, 262, -60] : [-262, -320, -50, -60];
+  const out = (x, y) => Math.atan2(y + 40, x - s * 90);
+  fur({
+    path: p, box, n: 12000, w: 1.7, len: 15, base: [206, 134, 72], order: (x, y) => -y, dir: out,
+    color: (x, y) => mix(ORANGE, DEEP, 0.35 * smooth(-200, -300, y)).map((v) => v * 0.98),
+  });
+  const q = new Path2D();
+  q.moveTo(s * 208, -90);
+  q.quadraticCurveTo(s * 232, -200, s * 200, -270);
+  q.quadraticCurveTo(s * 130, -220, s * 98, -150);
+  q.closePath();
+  const pink = g.createLinearGradient(0, -280, 0, -90);
+  pink.addColorStop(0, '#f3b6a4'); pink.addColorStop(1, '#c97a6c');
+  g.save(); g.filter = `blur(${3 * SS}px)`; g.fillStyle = pink; g.fill(q); g.restore();
+  for (let i = 0; i < 420; i++) { // the soft tuft inside
+    const t = R();
+    hair(g, s * (110 + t * 100), -100 - (1 - Math.abs(t - 0.4)) * 40 + rand(-20, 20), -Math.PI / 2 + s * rand(-0.35, 0.45),
+      rand(40, 85), 2, mix(CREAM, WHITE, R()), 0.5, rand(-0.15, 0.15));
+  }
+}
+
+function headColor(x, y) {
+  const ax = Math.abs(x), wob = Math.sin(x * 0.11 + y * 0.07) * 5;
+  // forehead stripes and cheek stripes
+  let stripe = 0;
+  if (y < -40) stripe = smooth(0.35, 0.8, Math.cos((ax - 42 - (y + 40) * 0.12) * 0.125)) * smooth(-40, -80, y) * (1 - smooth(120, 165, ax));
+  stripe = Math.max(stripe, smooth(0.4, 0.8, Math.sin(y * 0.1 - ax * 0.03 + 1)) * smooth(168, 200, ax) * smooth(-60, -20, y));
+  let c = mix(ORANGE, DEEP, stripe * 0.75);
+  // paler fur round the eyes
+  const de = Math.hypot(ax - EYE.x, y - EYE.y);
+  c = mix(c, CREAM, 0.7 * (1 - smooth(70, 100, de)));
+  // white blaze, muzzle and chin
+  const blaze = 1 - smooth(0, 16, ax + wob - (14 + smooth(-150, 60, y) * 26));
+  const muzzle = 1 - smooth(0.8, 1.12, Math.hypot(x / (122 + 70 * smooth(120, 200, y)), (y - 118) / 96) + wob * 0.006);
+  c = mix(c, WHITE, Math.max(muzzle, blaze * smooth(-165, -120, y)));
+  // light from the upper left
+  const nx = x / 262, ny = y / 222, nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+  const light = 0.66 + 0.42 * clamp(-0.35 * nx - 0.55 * ny + 0.75 * nz, 0, 1);
+  const pale = smooth(215, 250, c[2]); // white fur keeps its brightness
+  const l = light + (1 - light) * 0.6 * pale;
+  const blush = 0.32 * (1 - smooth(10, 62, Math.hypot(ax - 168, (y - 92) * 1.3)));
+  c = mix(c, [255, 140, 120], blush);
+  return c.map((v, i) => v * l * [1.03, 1, 0.965][i]);
+}
+
+function head() {
+  const p = new Path2D();
+  p.moveTo(0, -212);
+  p.bezierCurveTo(150, -212, 250, -120, 258, 10);
+  p.bezierCurveTo(264, 110, 160, 204, 0, 206);
+  p.bezierCurveTo(-160, 204, -264, 110, -258, 10);
+  p.bezierCurveTo(-250, -120, -150, -212, 0, -212);
+  p.closePath();
+  fur({
+    path: p, box: [-264, -212, 264, 206], n: 95000, w: 1.7, base: [222, 160, 100],
+    order: (x, y) => Math.hypot(x, y - 80),
+    dir: (x, y) => Math.atan2(y - 80 + (y > 60 ? 30 : 0), x),
+    len: (x, y) => 10 + 16 * smooth(90, 260, Math.hypot(x, y - 60)),
+    color: headColor,
+  });
+}
+
+function eye(s) {
+  const { x, y, r } = EYE;
+  g.save();
+  g.translate(s * x, y);
+  g.save(); g.filter = `blur(${2 * SS}px)`; g.fillStyle = '#3a2218';
+  g.beginPath(); g.ellipse(0, 0, r + 4, r + 3, 0, 0, 7); g.fill(); g.restore();
+  g.beginPath(); g.ellipse(0, 0, r - 1, r - 2, 0, 0, 7); g.clip();
+  const iris = g.createRadialGradient(-s * 14, 16, 12, 0, 0, r);
+  iris.addColorStop(0, '#d9e88f'); iris.addColorStop(0.55, '#8fb85f'); iris.addColorStop(0.85, '#4f7f4a'); iris.addColorStop(1, '#22381f');
+  g.fillStyle = iris; g.fillRect(-r, -r, r * 2, r * 2);
+  for (let i = 0; i < 160; i++) { // iris fibres
+    const a = rand(0, Math.PI * 2);
+    hair(g, -s * 14 + Math.cos(a) * 30, 12 + Math.sin(a) * 30, a, rand(12, 26), 1.4, R() < 0.5 ? [235, 245, 170] : [50, 90, 45], 0.28);
+  }
+  // both pupils look in and down, at the ladybug
+  g.save(); g.filter = `blur(${0.8 * SS}px)`; g.fillStyle = '#0d0808';
+  g.beginPath(); g.ellipse(-s * 15, 13, 47, 49, 0, 0, 7); g.fill(); g.restore();
+  const lid = g.createLinearGradient(0, -r, 0, 6);
+  lid.addColorStop(0, 'rgba(20,10,5,.5)'); lid.addColorStop(1, 'rgba(20,10,5,0)');
+  g.fillStyle = lid; g.fillRect(-r, -r, r * 2, r + 6);
+  g.fillStyle = 'rgba(255,255,255,.96)';
+  g.beginPath(); g.ellipse(-18 - s * 10, -18, 19, 16, -0.5, 0, 7); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.8)';
+  g.beginPath(); g.arc(16 - s * 14, 34, 8, 0, 7); g.fill();
+  g.restore();
+  for (let i = 0; i < 900; i++) { // short fur softens the rim
+    const a = rand(0, Math.PI * 2), px = s * x + Math.cos(a) * (r + 3), py = y + Math.sin(a) * (r + 2);
+    hair(g, px, py, a, rand(7, 15), 1.5, headColor(px + Math.cos(a) * 14, py + Math.sin(a) * 14), 0.75, rand(-0.2, 0.2));
+  }
+}
+
+function muzzle() {
+  // tongue first, so the mouth line sits over it
+  const tongue = g.createLinearGradient(0, 136, 0, 168);
+  tongue.addColorStop(0, '#e0707c'); tongue.addColorStop(1, '#f7a3a8');
+  g.fillStyle = tongue;
+  g.beginPath(); g.moveTo(-13, 140); g.quadraticCurveTo(-14, 166, 0, 167); g.quadraticCurveTo(14, 166, 13, 140); g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(110,55,45,.85)'; g.lineWidth = 3.2; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(0, 116); g.lineTo(0, 134);
+  g.moveTo(-42, 132); g.quadraticCurveTo(-20, 154, 0, 134); g.quadraticCurveTo(20, 154, 42, 132); g.stroke();
+  // nose
+  const n = g.createLinearGradient(0, 90, 0, 120);
+  n.addColorStop(0, '#f6a9a5'); n.addColorStop(1, '#d9777a');
+  g.fillStyle = n;
+  g.beginPath(); g.moveTo(-23, 94); g.quadraticCurveTo(0, 84, 23, 94); g.quadraticCurveTo(22, 106, 0, 119); g.quadraticCurveTo(-22, 106, -23, 94); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.55)';
+  g.beginPath(); g.ellipse(-8, 95, 7, 2.6, -0.1, 0, 7); g.fill();
+  // whisker spots and whiskers
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 7; i++) {
+      g.fillStyle = 'rgba(150,95,75,.45)';
+      g.beginPath(); g.arc(s * (40 + (i % 3) * 14), 112 + Math.floor(i / 3) * 11, 1.8, 0, 7); g.fill();
+    }
+    for (const [a, l, b] of [[-0.2, 205, -0.06], [-0.04, 225, 0.04], [0.12, 215, 0.1], [0.28, 180, 0.14]]) {
+      hair(g, s * 54, 116 + a * 30, s > 0 ? a : Math.PI - a, l, 2.6, [255, 255, 255], 0.92, s * b);
+    }
+  }
+}
+
+function ladybug() {
+  g.save();
+  g.translate(0, 68);
+  g.rotate(-0.22);
+  g.scale(1.3, 1.3);
+  g.save(); g.filter = `blur(${3 * SS}px)`; g.fillStyle = 'rgba(70,30,15,.5)';
+  g.beginPath(); g.ellipse(2, 9, 28, 17, 0, 0, 7); g.fill(); g.restore();
+  g.strokeStyle = '#1c1210'; g.lineWidth = 2.4; g.lineCap = 'round';
+  for (const s of [-1, 1]) for (const k of [-12, 0, 12]) { g.beginPath(); g.moveTo(k, s * 12); g.lineTo(k + k * 0.25, s * 23); g.stroke(); }
+  g.fillStyle = '#1c1210';
+  g.beginPath(); g.arc(-25, 0, 10, 0, 7); g.fill();
+  for (const s of [-1, 1]) { g.lineWidth = 1.8; g.beginPath(); g.moveTo(-32, s * 4); g.quadraticCurveTo(-40, s * 8, -43, s * 13); g.stroke(); }
+  const red = g.createRadialGradient(-6, -9, 2, 0, 0, 28);
+  red.addColorStop(0, '#ff7a5c'); red.addColorStop(0.4, '#e2321f'); red.addColorStop(1, '#97130c');
+  g.fillStyle = red;
+  g.beginPath(); g.ellipse(2, 0, 26, 20, 0, 0, 7); g.fill();
+  g.fillStyle = '#1c1210'; g.fillRect(-22, -1, 50, 2);
+  for (const [x, y, r] of [[-8, -10, 4.5], [-8, 10, 4.5], [10, -9, 4.8], [10, 9, 4.8]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+  g.fillStyle = 'rgba(255,255,255,.75)';
+  g.beginPath(); g.ellipse(-4, -13, 6, 2.6, 0.2, 0, 7); g.fill();
+  g.fillStyle = '#fff';
+  g.beginPath(); g.arc(-28, -5, 2.2, 0, 7); g.arc(-28, 5, 2.2, 0, 7); g.fill();
+  g.restore();
+}
+
+function light() {
+  const sun = g.createRadialGradient(60, 0, 20, 60, 0, 760);
+  sun.addColorStop(0, 'rgba(255,240,180,.5)'); sun.addColorStop(1, 'rgba(255,240,180,0)');
+  g.save(); g.globalCompositeOperation = 'soft-light'; g.fillStyle = sun; g.fillRect(0, 0, W, W); g.restore();
+  const v = g.createRadialGradient(400, 400, 520, 440, 440, 900);
+  v.addColorStop(0, 'rgba(40,30,10,0)'); v.addColorStop(1, 'rgba(40,40,10,.3)');
+  g.fillStyle = v; g.fillRect(0, 0, W, W);
+}
+
+background();
+body();
+pot();
+paw(388, 822);
+paw(636, 822);
+g.save();
+g.translate(512, 452);
+g.rotate(-0.07);
+ear(-1); ear(1);
+head();
+eye(-1); eye(1);
+muzzle();
+ladybug();
+g.restore();
+light();
+
+// render.mjs opens the page with #png or #jpeg and reads the finished picture from here
+if (location.hash) {
+  const small = document.createElement('canvas');
+  small.width = small.height = W;
+  const s = small.getContext('2d');
+  s.imageSmoothingQuality = 'high';
+  s.drawImage(canvas, 0, 0, W, W);
+  const pre = document.body.appendChild(document.createElement('pre'));
+  pre.id = 'picture';
+  pre.textContent = small.toDataURL('image/' + location.hash.slice(1), 0.97);
+}
+</script>
+</body>
+</html>
